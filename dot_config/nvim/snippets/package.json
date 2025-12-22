@@ -14,7 +14,13 @@
                     "tex"
 				],
 				"path": "./languages/latex.json"
-			}
+			},
+            {
+                "language": [
+                    "cpp"
+                ],
+                "path": "./languages/cpp.json"
+            }
 		]
 	}
 }

@@ -1,6 +1,7 @@
 --asdasdlkjaldkj
 --shows status bar at the bottom of editor
 vim.cmd([[syntax enable]])
+vim.cmd([[autocmd! bufreadpost *.tex set syntax=off]])
 vim.cmd([[filetype plugin indent on]])
 -- vim.cmd [[
 --  set foldmethod=expr
@@ -82,13 +83,13 @@ bufferline.setup({
 	},
 })
 
-vim.g.coq_settings = {
-	keymap = { recommended = true },
-	auto_start = "shut-up",
-	clients = {
-		tmux = { enabled = false },
-	},
-}
+-- vim.g.coq_settings = {
+-- 	keymap = { recommended = true },
+-- 	auto_start = "shut-up",
+-- 	clients = {
+-- 		tmux = { enabled = false },
+-- 	},
+-- }
 
 local remap = vim.api.nvim_set_keymap
 local npairs = require("nvim-autopairs")

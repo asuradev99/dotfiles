@@ -11,7 +11,7 @@ return {
 	config = function()
 		local capabilities = require("cmp_nvim_lsp").default_capabilities()
 		lspconfig = require("lspconfig")
-		lspconfig.tsserver.setup({})
+		lspconfig.ts_ls.setup({})
 		lspconfig.texlab.setup({
 			capabilities = capabilities,
 			build = {
@@ -24,16 +24,20 @@ return {
 			capabilities = capabilities,
 			filetypes = { "python" },
 			settings = {
+                pyright={
+                    autoImportCompletion=true,
+                },
 				python = {
 					analysis = {
 						autoSearchPaths = true,
 						diagnosticMode = "workspace",
 						useLibraryCodeForTypes = true,
+                        typeCheckingMode='off',
 					},
 				},
 			},
 		})
-		lspconfig.typst_lsp.setup({})
+		-- lspconfig.typst_lsp.setup({})
 
 		lspconfig.wgsl_analyzer.setup({
 			on_attach = on_attach,

@@ -88,7 +88,6 @@ return {
 	--Debugging
 	"nvim-lua/plenary.nvim",
 	"nvim-pack/nvim-spectre", -- Useful lua functions used ny lots of plugins
-	"mfussenegger/nvim-dap", -- Rust debugging
 	{ "rcarriga/nvim-dap-ui", dependencies = { "mfussenegger/nvim-dap" } },
 
 	-- Colorschemes && Syntax Highlighting

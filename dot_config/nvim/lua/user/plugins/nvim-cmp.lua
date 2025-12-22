@@ -20,7 +20,7 @@ return {
 		local lspconfig = require("lspconfig")
 
 		-- Enable some language servers with the additional completion capabilities offered by nvim-cmp
-		local servers = { "rust_analyzer", "texlab", "clangd", "pyright", "tsserver" }
+		local servers = { "rust_analyzer", "texlab", "clangd", "pyright", "ts_ls" }
 		for _, lsp in ipairs(servers) do
 			lspconfig[lsp].setup({
 				-- on_attach = my_custom_on_attach,
@@ -54,16 +54,16 @@ return {
 			},
 
 			mapping = cmp.mapping.preset.insert({
-				["<C-b>"] = cmp.mapping.scroll_docs(-4),
-				["<C-f>"] = cmp.mapping.scroll_docs(4),
-				["<S-j>"] = cmp.mapping(function(fallback)
+				-- ["<C-b>"] = cmp.mapping.scroll_docs(-4),
+				-- ["<C-f>"] = cmp.mapping.scroll_docs(4),
+				["<C-f>"] = cmp.mapping(function(fallback)
                     if cmp.visible() then
                         cmp.select_next_item()
 					else
 						fallback()
 					end
 				end, { "i", "s" }),
-				["<S-k>"] = cmp.mapping(function(fallback)
+				["<C-b>"] = cmp.mapping(function(fallback)
                     if cmp.visible() then
                         cmp.select_prev_item()
                     elseif luasnip.locally_jumpable(-1) then

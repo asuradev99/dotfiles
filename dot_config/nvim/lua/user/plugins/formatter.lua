@@ -31,7 +31,19 @@ return {
 				},
 
                 cpp = {
-                    require("formatter.filetypes.cpp").uncrustify,
+                    require("formatter.filetypes.cpp").clangformat,
+                    function()
+                        return {
+                            exe = 'clang-format',
+                            args = {
+                                "--assume-filename",
+                                util.escape_path(util.get_current_buffer_file_name()),
+                                "--style={BasedOnStyle: llvm, IndentWidth: 4}",
+                            },
+                            stdin = true, 
+                            try_node_modules=true,
+                        }
+                    end
                 },
 
 				-- Use the special "*" filetype for defining formatter configurations on
