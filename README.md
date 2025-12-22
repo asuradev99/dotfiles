@@ -247,14 +247,28 @@ if you are using a Surface Pro, as well as if the test snapshot was created and 
 
 
 #### Package and Desktop Environment Installation
-    
-17. 
+ 
+17. Install the `ly` display manager and enable 
+`ly@ttyX.service`, then (VERY IMPORTANT) you must disable
+`getty@ttyX.service`, where X is a number from 1 to 6 (you
+can use X=2).
+
+18. Now install `hyprland` and reboot to make sure Hyrpland
+is working
+
+19. Now install all the packages in the file ``.
 
 
 #### Config File Installaton 
 
-17. Install `chezmoi`
+17. Checkout this dotfiles repo with 
 
+```
+chezmoi init https://github.com/asuradev99/dotfiles.git
+```
+
+Confirm the changes with `chezmoi diff`, then apply with 
+`chezmoi apply`
 
 
 
