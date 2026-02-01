@@ -247,8 +247,13 @@ if you are using a Surface Pro, as well as if the test snapshot was created and 
 
 
 #### Package and Desktop Environment Installation
+
+16. Option 1: Install the `gdm` display manager and enable 
+the `gdm.service`, then confirm that `gdm` is the login manager 
+with `systemctl status display-manager`
+
  
-17. Install the `ly` display manager and enable 
+17. Or, Option 2 (Not Recommended): Install the `ly` display manager and enable 
 `ly@ttyX.service`, then (VERY IMPORTANT) you must disable
 `getty@ttyX.service`, where X is a number from 1 to 6 (you
 can use X=2).
@@ -256,7 +261,7 @@ can use X=2).
 18. Now install `hyprland` and reboot to make sure Hyrpland
 is working
 
-19. Now install all the packages in the file ``.
+19. Now install all the packages in the file `.packages`
 
 
 #### Config File Installaton 
