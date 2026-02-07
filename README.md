@@ -275,7 +275,9 @@ chezmoi init https://github.com/asuradev99/dotfiles.git
 Confirm the changes with `chezmoi diff`, then apply with 
 `chezmoi apply`
 
+#### Troubleshooting
 
+See `Troubleshooting.md`
 
 
 
