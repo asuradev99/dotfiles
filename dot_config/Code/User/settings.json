@@ -1,0 +1,41 @@
+{
+    "terminal.integrated.commandsToSkipShell": [
+        "remote.SSH.showLoginTerminal"
+    ],
+    "remote.SSH.showLoginTerminal": true,
+    "remote.SSH.useLocalServer": false,
+    "remote.SSH.remotePlatform": {
+        "txe1-login.mit.edu": "linux",
+        "perlmutter.nersc.gov": "linux"
+    },
+    "remote.SSH.useFlock": false,
+    "workbench.editorLargeFileConfirmation": 50,
+    "cmake.options.statusBarVisibility": "visible",
+    "cmake.pinnedCommands": [
+        "workbench.action.tasks.configureTaskRunner",
+        "workbench.action.tasks.runTask"
+    ],
+    "pylint.args": [
+        "\"pylint.args\": [\"--disable=R,C\"]"
+    ],
+    "workbench.colorTheme": "GitHub Dark Default",
+    "chat.tools.autoApprove": true,
+    "chat.tools.global.autoApprove": true,
+    "roo-cline.debug": false,
+    "roo-cline.allowedCommands": [
+        "git log",
+        "git diff",
+        "git show",
+        "*"
+    ],
+    "roo-cline.deniedCommands": [
+        "rm -rf"
+    ],
+    "liveServer.settings.CustomBrowser": "chrome",
+    "claudeCode.preferredLocation": "panel",
+    "claudeCode.allowDangerouslySkipPermissions": true,
+    "chat.viewSessions.orientation": "stacked",
+    "[python]": {
+        "editor.defaultFormatter": "ms-python.black-formatter"
+    }
+}

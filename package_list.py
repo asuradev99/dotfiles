@@ -1,37 +1,55 @@
-import os,sys
+#!/usr/bin/env python3
+"""Write packages shared by every machine to dot_packages.
 
-PACKAGES_FILE = "/home/aditya/.packages"
+The lists below contain packages that belong to a particular machine class or
+desktop environment.  Run this on a configured Arch machine after updating
+those lists; the output intentionally excludes every non-shared package.
+"""
 
-#command line options to specify which desktop enrivonment and compositor: 
-#use the argparse library
 import argparse
-parser = argparse.ArgumentParser(description="Generate a list of installed packages based on desktop environment and compositor.")
-parser.add_argument("--device", choices=["surface", "desktop"], required=True, help="Specify the desktop environment.")
-parser.add_argument("--environment", choices=["gnome", "hyprland"], required=False, help="Specify the compositor.")
+import subprocess
+from pathlib import Path
 
-args = parser.parse_args()
 
-device = args.device
-environment = args.environment
+REPOSITORY_ROOT = Path(__file__).resolve().parent
+DEFAULT_OUTPUT = REPOSITORY_ROOT / "dot_packages"
 
-# packages not allowed for desktop
-surface_packages = set([
+SURFACE_PACKAGES = {
     "linux-surface", 
     "linux-surface-headers", 
     "linux-surface-firmware", 
-    "surface-ipts-firmware"
-])
+    "surface-ipts-firmware",
+    "ipts-uapi-dkms-git",
+    "iptsd",
+    "linux-firmware-marvell",
+}
 
-# packages not allowed for surface
-desktop_packages = set([
+DESKTOP_GRAPHICS_PACKAGES = {
     "linux", 
     "linux-headers", 
-    "linux-firmware"
-])
+    "linux-firmware",
+    "intel-ucode",
+    "amd-ucode",
+    "xf86-video-intel",
+    "vulkan-intel",
+}
 
-# packages gnome desktop requires
+LAPTOP_PACKAGES = {
+    "acpi",
+    "acpitool",
+    "auto-cpufreq",
+    "brightnessctl",
+    "powertop",
+    "tlp",
+    "tlp-rdw",
+    "tlpui",
+}
 
-gnome_packages = set([
+PERIPHERAL_PACKAGES = {
+    "brother-hll2340dw",
+}
+
+GNOME_PACKAGES = {
     "gnome-backgrounds",
     "gnome-browser-connector",
     "gnome-calculator",
@@ -66,65 +84,75 @@ gnome_packages = set([
     "gnome-user-docs",
     "gnome-user-share",
     "gnome-weather",
-    "xdg-desktop-portal-gnome"
-])
+    "xdg-desktop-portal-gnome",
+    "gdm",
+}
 
-wayland_packages = set([
+WAYLAND_PACKAGES = {
     "wlr-randr",
-    "rofi-wayland"
-])
+    "rofi-wayland",
+}
 
-xorg_packages = set([
+XORG_PACKAGES = {
     "xorg",
     "xorg-server",
-])
+}
 
-# packages for hyprland 
-hyprland_packages = set([
+HYPRLAND_PACKAGES = {
+    "ags-hyprpanel-git",
+    "awww",
+    "dunst",
+    "gtk-layer-shell",
     "hyprland",
     "wofi",
+    "ly",
     "hyprpicker",
     "hyprpanel",
     "hyprshot",
     "hyprpaper",
-])
+    "nwg-look",
+    "rofi",
+    "swww",
+}
 
-cpu = set([
-    "intel-ucode",
-    "amd-ucode",
-    "xf86-video-intel",
-    "vulkan-intel"
-])
+MACHINE_SPECIFIC_PACKAGES = (
+    SURFACE_PACKAGES
+    | DESKTOP_GRAPHICS_PACKAGES
+    | LAPTOP_PACKAGES
+    | PERIPHERAL_PACKAGES
+)
+ENVIRONMENT_SPECIFIC_PACKAGES = (
+    GNOME_PACKAGES | WAYLAND_PACKAGES | XORG_PACKAGES | HYPRLAND_PACKAGES
+)
 
-# List all arch linux packages installed on the system
-def list_installed_packages():
-    try:
-        # Use pacman to get the list of installed packages
-        result = os.popen('pacman -Qqe').read()
-        packages = result.strip().split('\n')
-        package_list = [pkg.split(' ')[0] for pkg in packages]
-        return package_list
-    except Exception as e:
-        print(f"Error retrieving package list: {e}")
-        return []
-    
-packages = set(list_installed_packages())
-packages = set([pkg for pkg in packages if pkg not in 
-                surface_packages | 
-                desktop_packages |
-                hyprland_packages |
-                wayland_packages | 
-                xorg_packages |
-                gnome_packages | 
-                cpu])
 
-packages_sorted = list(packages)
-packages_sorted.sort()
+def installed_explicit_packages() -> set[str]:
+    result = subprocess.run(
+        ["pacman", "-Qqe"], check=True, text=True, capture_output=True
+    )
+    return set(result.stdout.split())
 
-packages_string = " ".join(packages_sorted)
 
-#open output file and overwrite it with string
-with open(PACKAGES_FILE, "w") as output: 
-    output.write(packages_string)
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description="Generate the package list shared by all machines."
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_OUTPUT,
+        help=f"output path (default: {DEFAULT_OUTPUT})",
+    )
+    args = parser.parse_args()
 
-print("done")
+    shared_packages = sorted(
+        installed_explicit_packages()
+        - MACHINE_SPECIFIC_PACKAGES
+        - ENVIRONMENT_SPECIFIC_PACKAGES
+    )
+    args.output.write_text(" ".join(shared_packages) + "\n")
+    print(f"Wrote {len(shared_packages)} shared packages to {args.output}")
+
+
+if __name__ == "__main__":
+    main()

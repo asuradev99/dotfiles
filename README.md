@@ -246,45 +246,82 @@ Then reboot, checking to see if a Windows entry is created in the configuration 
 if you are using a Surface Pro, as well as if the test snapshot was created and available to boot into in Grub.
 
 
-#### Package and Desktop Environment Installation
+### Selecting and Installing Packages
 
-16. Option 1: Install the `gdm` display manager and enable 
-the `gdm.service`, then confirm that `gdm` is the login manager 
-with `systemctl status display-manager`
+The repository keeps its portable package selection in `dot_packages`, which
+Chezmoi installs as `~/.packages`. It contains packages that are useful on
+both the Surface and desktop. Packages tied to a machine, peripheral, or
+desktop environment are intentionally excluded.
 
- 
-17. Or, Option 2 (Not Recommended): Install the `ly` display manager and enable 
-`ly@ttyX.service`, then (VERY IMPORTANT) you must disable
-`getty@ttyX.service`, where X is a number from 1 to 6 (you
-can use X=2).
+Choose packages in three layers:
 
-18. Now install `hyprland` and reboot to make sure Hyrpland
-is working
+1. Install the shared list on every machine.
+2. Install the packages for the machine: the Linux Surface kernel and IPTS
+   stack on the Surface, or the regular kernel, CPU microcode, and the correct
+   graphics driver on the desktop.
+3. Install the selected session: GNOME with GDM, or Hyprland with its Wayland
+   utilities and a display manager.
 
-19. Now install all the packages in the file `.packages`
+The package-group definitions in `package_list.py` are the source of truth for
+these exclusions: `SURFACE_PACKAGES`, `DESKTOP_GRAPHICS_PACKAGES`,
+`LAPTOP_PACKAGES`, `PERIPHERAL_PACKAGES`, `GNOME_PACKAGES`, and
+`HYPRLAND_PACKAGES`. Update those sets before regenerating the shared list.
+
+Because the shared list may contain AUR packages, install an AUR helper before
+installing it. For example, bootstrap `yay`:
+
+```bash
+sudo pacman -S --needed base-devel git
+git clone https://aur.archlinux.org/yay.git /tmp/yay
+(cd /tmp/yay && makepkg -si)
+```
+
+From the repository checkout, install the shared packages with:
+
+```bash
+yay -S --needed $(< dot_packages)
+```
+
+After applying the dotfiles, the same list is available at `~/.packages`:
+
+```bash
+yay -S --needed $(< ~/.packages)
+```
+
+For GNOME, install and enable GDM after selecting the required GNOME packages:
+
+```bash
+sudo systemctl enable --now gdm.service
+systemctl status display-manager
+```
+
+For Hyprland, install the packages in `HYPRLAND_PACKAGES`, select an
+appropriate display manager, and reboot or start a new graphical session.
+
+To refresh the shared list after configuring a machine, run the generator from
+the repository root:
+
+```bash
+python3 package_list.py
+```
+
+It queries explicitly installed packages with `pacman -Qqe` and rewrites
+`dot_packages`. Review the resulting diff before committing it. Do not add
+Surface touch, battery, or power-management packages; monitor-specific
+settings; GPU drivers; or printer drivers to the shared list.
 
 
-#### Config File Installaton 
+#### Config File Installaton
 
-17. Checkout this dotfiles repo with 
+17. Checkout this dotfiles repo with
 
 ```
 chezmoi init https://github.com/asuradev99/dotfiles.git
 ```
 
-Confirm the changes with `chezmoi diff`, then apply with 
+Confirm the changes with `chezmoi diff`, then apply with
 `chezmoi apply`
 
 #### Troubleshooting
 
 See `Troubleshooting.md`
-
-
-
-
-
-
-
-
-
-```hyprland fish alacritty zathura nvim eww nwg-look adwaita-dark ```
