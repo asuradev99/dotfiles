@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -eu
+
+if (( $# > 1 )); then echo "Usage: dotcheck [--notify]" >&2; exit 2; fi
+case ${1:-} in
+    ''|--notify) ;;
+    *) echo "Usage: dotcheck [--notify]" >&2; exit 2 ;;
+esac
+
+# / and /home share the same Btrfs pool on these machines.
+stats=$(stat -f -c '%a %b %S' /)
+read -r available total block_size <<< "$stats"
+free=$((available * 100 / total))
+summary="$(numfmt --format=%.1f --to=iec-i --suffix=B "$((available * block_size))") available on / ($free% free)"
+
+if [[ ${1:-} == --notify ]]; then
+    if ((free < 20)); then
+        notify-send "Low disk space" "$summary. Run dotcheck to review cache sizes."
+    fi
+    exit 0
+fi
+
+echo "$summary"
+echo "Cache sizes (approximate, readable files only)"
+for dir in /var/cache/pacman/pkg "${XDG_CACHE_HOME:-$HOME/.cache}/yay"; do
+    if [[ -d $dir ]]; then
+        du -sh -- "$dir" 2>/dev/null || true
+    fi
+done
+
+source_dir=$(chezmoi source-path)
+python3 "$source_dir/package_list.py" --check
+
+if [[ -r /sys/class/dmi/id/product_name && $(< /sys/class/dmi/id/product_name) == "Surface Pro"* ]]; then
+    echo "Running kernel: $(uname -r)"
+    if systemctl is-active --quiet 'iptsd@*.service'; then
+        echo "Surface touch service: active"
+    else
+        echo "Surface touch service: no active iptsd instance detected"
+    fi
+fi

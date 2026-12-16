@@ -6,7 +6,7 @@ at 475,000 and releases below 450,000. Close hovering may still register a
 press. The launcher selects V4 only for the 045E:0C37 controller and uses
 the distribution driver for other devices.
 
-This directory stays in the chezmoi source repository. Installation is manual.
+This directory stays in the chezmoi source repository. Use `dotsetup stylus` to preview and `dotsetup stylus --apply` to install after testing stock input. The manual steps below are an alternative.
 
 ## Restore on a fresh system
 

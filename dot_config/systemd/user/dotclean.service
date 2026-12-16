@@ -1,0 +1,6 @@
+[Unit]
+Description=Clear selected caches of closed desktop applications
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/dotsetup clean --apply

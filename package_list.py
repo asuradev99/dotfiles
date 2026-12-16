@@ -7,12 +7,19 @@ those lists; the output intentionally excludes every non-shared package.
 """
 
 import argparse
+import shutil
 import subprocess
 from pathlib import Path
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent
 DEFAULT_OUTPUT = REPOSITORY_ROOT / "dot_packages"
+
+OPTIONAL_GROUPS = {
+    "drawing": {"inkscape", "krita", "rnote", "xournalpp"},
+    "presentations": {"libreoffice-fresh", "typst"},
+}
+OPTIONAL_PACKAGES = set().union(*OPTIONAL_GROUPS.values())
 
 SURFACE_PACKAGES = {
     "linux-surface", 
@@ -99,6 +106,8 @@ XORG_PACKAGES = {
 }
 
 HYPRLAND_PACKAGES = {
+    "dolphin",
+    "xdg-desktop-portal-hyprland",
     "ags-hyprpanel-git",
     "awww",
     "dunst",
@@ -137,7 +146,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description="Generate the package list shared by all machines."
     )
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Compare the current machine without writing files")
+    mode.add_argument("--list", choices=["shared", *OPTIONAL_GROUPS], help="Print a package group")
+    mode.add_argument(
         "--output",
         type=Path,
         default=DEFAULT_OUTPUT,
@@ -145,11 +157,32 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.list:
+        packages = DEFAULT_OUTPUT.read_text().split() if args.list == "shared" else OPTIONAL_GROUPS[args.list]
+        print(" ".join(sorted(packages)))
+        return
+
     shared_packages = sorted(
         installed_explicit_packages()
         - MACHINE_SPECIFIC_PACKAGES
         - ENVIRONMENT_SPECIFIC_PACKAGES
+        - OPTIONAL_PACKAGES
     )
+    if args.check:
+        installed = set(subprocess.check_output(["pacman", "-Qq"], text=True).split())
+        shared = set(DEFAULT_OUTPUT.read_text().split())
+        for name, packages in {"shared": shared, **OPTIONAL_GROUPS}.items():
+            missing = sorted(packages - installed)
+            print(f"{name}: {len(packages) - len(missing)}/{len(packages)} installed via pacman")
+            for package in missing:
+                executable = shutil.which(package)
+                detail = f" (found {executable})" if executable else ""
+                print(f"  Missing package: {package}{detail}")
+        extras = sorted(set(shared_packages) - shared)
+        if extras:
+            print("Unclassified explicit packages:", " ".join(extras))
+        return
+
     args.output.write_text(" ".join(shared_packages) + "\n")
     print(f"Wrote {len(shared_packages)} shared packages to {args.output}")
 

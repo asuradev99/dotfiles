@@ -1,329 +1,279 @@
-# Dotfiles
+# Arch desktop and Surface Pro dotfiles
 
+On a working machine, start with `dotsetup` and `dotcheck`. Both are read-only
+without flags. For a new computer with no Linux installation, start with
+[Installing Arch from USB](#installing-arch-from-usb).
 
+| Command | What it does |
+| --- | --- |
+| `dotcheck` | Shows free space, cache sizes, package differences and Surface touch service status |
+| `dotsetup` | Detects this machine and previews missing packages |
+| `dotsetup --with drawing --with presentations` | Includes both optional app groups in the preview |
+| `dotsetup --profile desktop` | Compares the desktop plan against this machine |
+| `dotsetup gnome` | Previews selected GNOME preferences |
+| `dotsetup stylus` | Checks the Surface Pro 8 controller, driver and calibration |
+| `dotsetup clean` | Preview regenerable VS Code, Slack and Discord caches |
+| `dotsetup --enable-alerts` | Enables a user timer for low disk space |
 
-### Surface Pro Pre-Installation Instructions
+## Set up an existing Arch system
 
-(Taken from [SurfaceLinux Installation Guide]())
-
-1. **Make a bootable USB**
-    - Self-expanatory
-
-2. **Shrink the windows partition**
-    - This step can be skipped if you don't want to keep a Windows install
-    - Go to Control Panel -> System and Security -> Administrative Tools -> Computer Management -> Storage -> Disk Management.
-    - Right click on the Windows partition and shrink the volume as much as you'd like (a minimum of 50 GB is recommended).
-
-3. **[Disable secure boot](https://docs.microsoft.com/en-us/windows-hardware/manufacture/desktop/disabling-secure-boot)**
-   - Only do this if your distribution doesn't support Secure Boot.
-   - Fedora, Debian / Ubuntu and openSUSE all support it, while Arch installation media doesn't. (can enable after install)
-   - If the USB doesn't boot because of verification errors, just disable it.
-
-4. **[Boot into UEFI to change the boot order to allow booting from USB](https://support.microsoft.com/en-us/help/4023511/surface-boot-surface-from-a-usb-device)**.  If you're leaving secure boot enabled, make sure that it allows non-MS signatures ("Microsoft & 3rd party CA") 
-
-5. **Install your distribution via a bootable USB.**
-   - Tip: You can use the `toram` boot param on Ubuntu (or `copytoram=y` on Arch) which will copy the resources to RAM,
-     allowing you to disconnect the USB and plug in an external keyboard.
-   - Due to EFI installation bug happen on somewhere (This confirmed that the bug happens on Ubuntu, not sure if other distribution have this similar bug, see [this](https://itsfoss.com/intsall-ubuntu-on-usb/) for more information)
-     - To install on other place than local disk: if you have any ESP-flagged partitions on local disk and any connected disks, you have to disconnect that disk (unmounting is not enough) from installer's system or the another way temporarily removing ESP-flagged. Then proceed installing. After that, restore removed-ESP-flagged if you have them removed.
-
-Now proceed with the instructions in the steps below: 
-
-### Installation Starting from Scratch with Bootable USB
-
-Here is a complete set of instructions to set up an Arch + btrfs install with my config files: 
-
-
-#### Partition Formatting and Mounting
-
-1. Get an Arch linux ISO and do steps `1.1` through `1.9` in the [Arch Linux installation guide](https://wiki.archlinux.org/title/installation_guide).
-
-- For step `1.9`, my selected layout is 
-
-| Mount point | Partition | Partition type | FS Type     | Bootable flag | Size   |
-|-------------|-----------|---------------------|-----------|----|--------|
-| `/boot/efi`       | `/dev/sda1`  or `/dev/nvme0n1p1` | EFI System Partition| FAT32 | Yes           | 512 MiB|
-| [SWAP]      | `/dev/sda2` or `/dev/nvme0n1p2`| Linux swap | SWAP          | No            | 16 GiB |
-| /           | `/dev/sda3` or `/dev/nvme0n1p3` | Linux | BTRFS       | No            | --- |
-
-
-2. Now we format the filesystem and create the requisite BTRFS subvolumes, excluding directories that shouldn't be kept in snapshots.
-
-First, format the partitions, then mount the main one: 
-
-```
-#format main partitions
-mkfs.fat -F 32 /dev/sda1
-mkfs.btrfs /dev/sda3
-
-#setup swap partition
-mkswap /dev/sda2
-swapon /dev/sda2
-
-mount /dev/sda3 /mnt
-```
-
-3. Next, create the subvolumes: 
-
-```
-btrfs su cr /mnt/@ 
-btrfs su cr /mnt/@home 
-btrfs su cr /mnt/@root 
-btrfs su cr /mnt/@srv 
-btrfs su cr /mnt/@log 
-btrfs su cr /mnt/@cache 
-btrfs su cr /mnt/@tmp
-
-umount /mnt
-```
-
-To confirm that the correct subvolumes have been created, 
-
-```
-btrfs su li /mnt
-```
-
-4. Now to prepare the fstab file, we need to mount the subvolumes in a specific way: 
-```
-#mount root partition with compression and other settings
-mount -o defaults,noatime,compress=zstd,commit=120,subvol=@ /dev/sda3 /mnt
-
-#make the required directories 
-mkdir -p /mnt/{home,root,srv,var/log,var/cache,tmp}
-
-#mount each of the required subvolumes
-mount -o defaults,noatime,compress=zstd,commit=120,subvol=@home /dev/sda3 /mnt/home
-
-mount -o defaults,noatime,compress=zstd,commit=120,subvol=@root /dev/sda3 /mnt/root
-
-mount -o defaults,noatime,compress=zstd,commit=120,subvol=@srv /dev/sda3 /mnt/srv
-
-mount -o defaults,noatime,compress=zstd,commit=120,subvol=@log /dev/sda3 /mnt/var/log
-
-mount -o defaults,noatime,compress=zstd,commit=120,subvol=@cache /dev/sda3 /mnt/var/cache
-
-mount -o defaults,noatime,compress=zstd,commit=120,subvol=@tmp /dev/sda3 /mnt/tmp
-```
-
-Then, 
-
-5. Mount the EFI partition: 
-
-```
-mkdir -p /mnt/boot/efi
-
-mount /dev/sda1 /mnt/boot/efi
-```
-
-Make sure everything is mounted correctly with `lsblk`.
-
-#### Base and Kernel Installation 
-
-6. Select mirror servers in `/etc/pacman.d/mirrorlist`
-
-7. Install essential packages on mounted system: 
-
-```
-pacstrap -K /mnt base linux linux-firmware {amd/intel}-ucode linux-firmware networkmanager vim man sudo os-prober btrfs-progs
-```
-
-8. Generate `fstab` file: 
-
-```
-genfstab -U /mnt >> /mnt/etc/fstab
-```
-
-9. Make sure you are chrooted for the following instructions: 
-
-```
-arch-chroot /mnt
-```
-
-Now follow steps `3.3` through `3.7` in the Arch Installation Guide. 
-
-10. Follow section `2.1` on the [Arch Linux Grub Wiki](https://wiki.archlinux.org/title/GRUB) to set up the 
-barebones bootloader installation. Then, run 
-
-```
-grub-mkconfig -o /boot/grub/grub.cfg
-```
-
-while in arch-chroot to generate the initial configuration file. 
-
-
-11. Finally, reboot into a minimal Linux installation. 
-
-
-
-### Post-Installation Instructions
-
-#### SurfaceLinux Post-Installation 
-
-The following insructions are adapted from [](https://github.com/linux-surface/linux-surface/wiki/Installation-and-Setup)
-
-First you need to import the keys we use to sign packages.
+Use a regular user account. Install the prerequisites and initialize the
+checkout once. Skip initialization if this repository is already your
+chezmoi source. The checkout must contain the automation scripts.
 
 ```bash
-curl -s https://raw.githubusercontent.com/linux-surface/linux-surface/master/pkg/keys/surface.asc \
-    | sudo pacman-key --add -
-```
-
-It is recommended to check and verify the fingerprint of the key.
-
-```bash
-sudo pacman-key --finger 56C464BAAC421453
-```
-
-Finally, you must locally sign the imported key.
-
-```bash
-sudo pacman-key --lsign-key 56C464BAAC421453
-```
-
-You can now add the repository by adding the following to the end of `/etc/pacman.conf`
-
-```ini
-[linux-surface]
-Server = https://pkg.surfacelinux.com/arch/
-```
-
-After doing that you need to refresh the repository metadata, then you can install the
-linux-surface kernel and its dependencies.
-
-**NOTE:** `libwacom-surface` is packaged through the AUR, so you need to install it from there.
-
-```bash
-sudo pacman -Syu
-```
-```bash
-sudo pacman -S linux-surface linux-surface-headers iptsd
-```
-
-For the Surface Pro 8, see the [optional V4 stylus driver and restore instructions](.surface/iptsd-v4/README.md) after setting up chezmoi.
-
-Now continue with the general instructions. 
-
-#### Grub and BTRFS snapshots with Timeshift
-
-12. To enable os-prober, edit `/etc/default/grub` and uncomment the line 
-
-```
-GRUB_DISABLE_OS_PROBER=false
-```
-
-Additionally, add these two lines if they are not already uncommeneted: 
-
-```
-GRUB_SAVEDEFAULT=true
-GRUB_DEFAULT=saved
-# WARNING: if you get an error with Grub, could be because of the second line
-
-```
-
-13. Next, make sure the EFI partition containing the Windows Boot Manager `bootmgfw.efi` is mounted. 
-
-14. Install `timeshift` and `grub-btrfs` and enable the service with 
-
-```
-sudo systemctl enable grub-btrfsd
-```
-
-15. Following [](https://wiki.archlinux.org/Timeshift), change the location that btrfsd looks for snapshots 
-to be compatible with Timeshift: 
-
-```
-systemctl edit --full grub-btrfsd
-```
-Then replace `grub-btrfsd --syslog /.snapshots` with `grub-btrfsd --syslog -t`
-
-Then, create a test snapshot: `timeshift --create` (might not be feasible without DE)
-
-16. Finally, update the grub configuration: 
-
-```
-grub-mkconfig -o /boot/grub/grub.cfg
-```
-
-Then reboot, checking to see if a Windows entry is created in the configuration file, as well as detecting the Linux-surface kernel
-if you are using a Surface Pro, as well as if the test snapshot was created and available to boot into in Grub.
-
-
-### Selecting and Installing Packages
-
-The repository keeps its portable package selection in `dot_packages`, which
-Chezmoi installs as `~/.packages`. It contains packages that are useful on
-both the Surface and desktop. Packages tied to a machine, peripheral, or
-desktop environment are intentionally excluded.
-
-Choose packages in three layers:
-
-1. Install the shared list on every machine.
-2. Install the packages for the machine: the Linux Surface kernel and IPTS
-   stack on the Surface, or the regular kernel, CPU microcode, and the correct
-   graphics driver on the desktop.
-3. Install the selected session: GNOME with GDM, or Hyprland with its Wayland
-   utilities and a display manager.
-
-The package-group definitions in `package_list.py` are the source of truth for
-these exclusions: `SURFACE_PACKAGES`, `DESKTOP_GRAPHICS_PACKAGES`,
-`LAPTOP_PACKAGES`, `PERIPHERAL_PACKAGES`, `GNOME_PACKAGES`, and
-`HYPRLAND_PACKAGES`. Update those sets before regenerating the shared list.
-
-Because the shared list may contain AUR packages, install an AUR helper before
-installing it. For example, bootstrap `yay`:
-
-```bash
-sudo pacman -S --needed base-devel git
-git clone https://aur.archlinux.org/yay.git /tmp/yay
-(cd /tmp/yay && makepkg -si)
-```
-
-From the repository checkout, install the shared packages with:
-
-```bash
-yay -S --needed $(< dot_packages)
-```
-
-After applying the dotfiles, the same list is available at `~/.packages`:
-
-```bash
-yay -S --needed $(< ~/.packages)
-```
-
-For GNOME, install and enable GDM after selecting the required GNOME packages:
-
-```bash
-sudo systemctl enable --now gdm.service
-systemctl status display-manager
-```
-
-For Hyprland, install the packages in `HYPRLAND_PACKAGES`, select an
-appropriate display manager, and reboot or start a new graphical session.
-
-To refresh the shared list after configuring a machine, run the generator from
-the repository root:
-
-```bash
-python3 package_list.py
-```
-
-It queries explicitly installed packages with `pacman -Qqe` and rewrites
-`dot_packages`. Review the resulting diff before committing it. Do not add
-Surface touch, battery, or power-management packages; monitor-specific
-settings; GPU drivers; or printer drivers to the shared list.
-
-
-#### Config File Installaton
-
-17. Checkout this dotfiles repo with
-
-```
+sudo pacman -Syu --needed git base-devel chezmoi python libnotify
 chezmoi init https://github.com/asuradev99/dotfiles.git
+cd "$(chezmoi source-path)"
+python3 -B .setup.py
+chezmoi diff
 ```
 
-Confirm the changes with `chezmoi diff`, then apply with
-`chezmoi apply`
+Review local changes first. To start with only the setup tools and timer,
+run these commands in Bash. Use `~/.local/bin/dotsetup` if the directory
+is not yet on your PATH.
 
-#### Troubleshooting
+```bash
+mkdir -p ~/.local/bin ~/.config/systemd/user
+chezmoi apply ~/.local/bin/dotsetup ~/.local/bin/dotcheck \
+  ~/.config/systemd/user/dotcheck.service ~/.config/systemd/user/dotcheck.timer
+dotsetup
+dotsetup --enable-alerts
+```
 
-See `Troubleshooting.md`
+After reviewing the rest of the diff, use `chezmoi apply` to deploy the
+remaining dotfiles. This includes personal Git, Fish, editor and desktop
+settings. A future full apply can replace `~/.packages` with the shared list.
+The two commands read the checkout directly, so keep it available.
+
+### Packages and profiles
+
+| Profile | Default session | Kernel and input |
+| --- | --- | --- |
+| `desktop` | Hyprland | Stock Linux |
+| `surface-dualboot` | GNOME | Stock fallback, Linux Surface and iptsd |
+| `surface-linux` | GNOME | Same Surface packages |
+
+Surface Pro models default to `surface-dualboot` even on Linux-only systems.
+Other machines default to `desktop`. Profiles select packages only. They do
+not modify disks or boot settings. Use `--session gnome` or `--session hyprland`
+to override the session. The preview uses the current machine's CPU and
+installed packages even when comparing another profile.
+
+For Surface hardware, first follow the [Linux Surface Arch repository setup](https://github.com/linux-surface/linux-surface/wiki/Installation-and-Setup#arch-linux)
+to verify the signing key, enable the repository and update package databases.
+Keep the stock kernel available. For AUR packages, install yay if needed.
+Review the PKGBUILD and build it as a regular user.
+
+```bash
+build_dir=$(mktemp -d)
+git clone https://aur.archlinux.org/yay.git "$build_dir/yay"
+cd "$build_dir/yay"
+```
+
+After reviewing the build files, run `makepkg -si`. Then preview the selection and repeat it with `--install`.
+
+```bash
+dotsetup --with drawing --with presentations
+dotsetup --with drawing --with presentations --install
+```
+
+The installer requests only missing packages through yay with normal prompts.
+It skips the local build output `yay-debug`. Review AUR changes and package
+replacements. A standalone Rnote binary in `~/.local/bin` can shadow a packaged
+copy. To keep the standalone copy, omit the drawing group and install only
+the other drawing apps you need.
+
+Select GPU drivers for your hardware. On a new GNOME install, enable GDM with
+`sudo systemctl enable gdm.service`. For Hyprland, choose a login manager or
+start the session manually. Do not enable multiple display managers.
+
+After installing a new Surface kernel, regenerate GRUB with
+`sudo grub-mkconfig -o /boot/grub/grub.cfg`. Reboot, check `uname -r`, and
+test stock touch and pen input before considering the optional override.
+
+### GNOME preferences
+
+From your logged-in GNOME session, run `dotsetup gnome`, then
+`dotsetup gnome --apply` if the preview looks right. It uses 11 selected
+keys from `dot_gnome_dconf` covering clock format, appearance, battery
+percentage, Caps Lock as Escape, tap-to-click and workspace shortcuts.
+Review keyboard options particularly carefully because the entire
+`xkb-options` list is one setting. Display scaling, keyboard layouts,
+application history, extensions and recent files are left alone.
+
+Each write saves the previous values of changed keys in a private JSON file
+under `$XDG_STATE_HOME/dotsetup` (normally `~/.local/state/dotsetup`). Use
+the printed filename to preview and apply a rollback.
+
+```bash
+dotsetup gnome --restore "$backup"
+dotsetup gnome --restore "$backup" --apply
+```
+
+### Hyprland
+
+The templates in `dot_config/hypr` detect the Surface Pro through Linux DMI.
+The Surface uses its internal display and the saved 1080p DP-2 arrangement.
+The desktop uses preferred modes on DP-1 and DP-2. Both have an automatic
+fallback for unknown monitors. Hyprpaper uses
+`~/Pictures/wallpapers/swirls.jpg` when present. Supply the image separately
+and reapply the template if you add it later.
+
+```bash
+chezmoi diff ~/.config/hypr/hyprland.conf ~/.config/hypr/hyprpaper.conf
+chezmoi apply ~/.config/hypr/hyprland.conf ~/.config/hypr/hyprpaper.conf
+Hyprland --verify-config -c ~/.config/hypr/hyprland.conf
+```
+
+### Surface Pro 8 pen
+
+Run `dotsetup stylus` first. This checks the archived files, the x86_64
+Surface Pro 8, its 045E:0C37 controller and the active iptsd service.
+The custom V4 build estimates very light contact. Close hovering can
+register as a press. Other models should stay on the stock driver.
+
+Run `dotsetup stylus --apply` only after testing stock input. It requests sudo
+when changes are needed, backs up an existing libinput file before appending
+the calibration, and runs the saved driver installer. A driver change restarts
+the matching touch service. Conflicting calibrations stop the setup.
+An already matching installation is left running.
+
+To return to the stock driver, run
+`sudo /usr/local/libexec/sp8-pen-v4/uninstall`. To undo calibration, remove
+only the section named `Surface Pro 8 IPTSD stylus light contact` from
+`/etc/libinput/local-overrides.quirks` and reboot. See the
+[driver backup and rebuild guide](.surface/iptsd-v4/README.md).
+
+### Storage and maintenance
+
+The timer checks the root filesystem five minutes after activation and
+daily while active. Below 20% free space it sends a desktop notification.
+No cache files are automatically deleted.
+
+```bash
+systemctl --user list-timers dotcheck.timer
+systemctl --user disable --now dotcheck.timer  # optional
+```
+
+### Optional cache cleanup
+
+Close VS Code, Slack and Discord before running the cleanup. Preview first.
+
+```bash
+dotsetup clean
+dotsetup clean --apply
+```
+
+Only `Cache`, `Code Cache` and `GPUCache` under those three application
+directories in `~/.config` are eligible. VS Code also includes `CachedData`
+and `CachedExtensionVSIXs` (downloaded installers). The command skips
+detected running apps, linked cache directories and mounts. It leaves
+profiles, service workers, web storage, installed extensions, Firefox,
+pacman and yay alone. Applications can rebuild their caches.
+
+Weekly cleanup is opt-in and independent of disk alerts. After deploying
+the units, enable it only if you want scheduled deletion. A missed run
+can execute when the timer starts.
+
+```bash
+chezmoi apply ~/.config/systemd/user/dotclean.service ~/.config/systemd/user/dotclean.timer
+systemctl --user daemon-reload
+systemctl --user enable --now dotclean.timer
+# To stop scheduled cleanup
+systemctl --user disable --now dotclean.timer
+```
+
+Firefox is the default browser. Removing a browser and its profiles is a
+one-time migration, never part of cache cleanup.
+
+### Updating the package list
+
+Use `dotcheck` to review unclassified packages before updating the shared
+list. The generator reads explicitly installed packages from pacman and
+excludes hardware, session and optional groups from `package_list.py`.
+Review a candidate before replacing the tracked list.
+
+```bash
+cd "$(chezmoi source-path)"
+python3 package_list.py --list drawing
+python3 package_list.py --list presentations
+candidate=$(mktemp)
+python3 package_list.py --output "$candidate"
+diff -u dot_packages "$candidate"
+```
+
+Run `python3 package_list.py` without arguments only when ready to rewrite
+`dot_packages`. Check the Git diff before committing.
+
+## Installing Arch from USB
+
+**Only for a new installation. Formatting destroys data on the selected
+target.** Back up your files and verify recovery media first. For dual boot,
+save the Windows recovery key and shrink Windows from Windows itself.
+The installer does not resize or remove Windows. It writes GRUB files to
+the selected EFI partition and can change firmware boot order.
+
+Boot the [Arch ISO in x86_64 UEFI mode](https://wiki.archlinux.org/title/Installation_guide),
+connect to the network and check the clock. Use a keyboard on the Surface.
+This installer assumes unencrypted Btrfs and a system that can boot unsigned
+GRUB. It does not configure Secure Boot signing, encryption or hibernation.
+
+On the live ISO, enter the repository checkout containing `.automation/arch.py`.
+Copy it from USB or clone the repository once these changes are published.
+Check that Python, arch-install-scripts, btrfs-progs and dosfstools are
+available. Run `lsblk -o NAME,SIZE,TYPE,FSTYPE,MODEL,MOUNTPOINTS` and identify
+the target by model and capacity. Replace the example device paths below.
+
+**Linux only, blank disk.** Choose a disk of at least 52 GiB with no partitions
+or filesystem signatures. The installer creates a GPT, a 2 GiB EFI partition
+and a Btrfs partition using the remaining space.
+
+```bash
+python3 .automation/arch.py --disk /dev/nvme0n1 --hostname arch-desktop
+```
+
+**Dual boot, existing GPT.** In the unallocated space, create a new,
+unformatted Linux filesystem partition of at least 50 GiB. Identify the
+existing FAT EFI system partition on the same drive. Both must be unmounted.
+Only the new Linux partition is formatted.
+
+```bash
+python3 .automation/arch.py --root /dev/nvme0n1p6 --efi /dev/nvme0n1p1 --hostname arch-surface
+```
+
+Both examples preview only. Change the defaults with `--user` and `--timezone`
+(defaults are `aditya` and `America/New_York`). The locale is en_US.UTF-8.
+After reviewing, repeat the selected command with `--install` from the live
+ISO as root. Verify the displayed devices again before typing the exact
+format confirmation. Enter a password for the new wheel user when prompted.
+
+The installer creates `@`, `@home`, `@root`, `@srv`, `@log`, `@cache`,
+`@tmp` and `@swap` in one compressed Btrfs pool. It sets up zram, leaves
+`/swap` empty, installs a stock kernel and firmware, writes fstab, configures
+the user, enables NetworkManager and periodic TRIM, and installs UEFI GRUB
+as `ArchLinux`. The Surface kernel comes after the first boot.
+
+Review `/mnt/etc/fstab` and `/mnt/boot/grub/grub.cfg` before running
+`umount -R /mnt` and rebooting. If a step fails, inspect the mounted system
+and repair it with `arch-chroot /mnt` as appropriate. There is no automatic
+rollback of disk writes. Do not repeat formatting to fix a later failure.
+Use the firmware menu for Windows if GRUB does not list it.
+
+After reboot, connect with NetworkManager and follow
+[the existing-system steps](#set-up-an-existing-arch-system). For optional
+Timeshift integration, install `timeshift`, `grub-btrfs` and `inotify-tools`.
+Configure `grub-btrfsd` to watch Timeshift snapshots with the `-t` option,
+create a test snapshot and regenerate GRUB. Verify a normal boot entry
+before relying on snapshot recovery. See [Troubleshooting](Troubleshooting.md).
+
+## Checks for contributors
+
+```bash
+python3 -B .test_setup.py
+python3 -B .automation/test_arch.py
+python3 -B .automation/test_clean.py
+```
+
+The tests simulate package installs and provisioning commands. A full
+boot from a newly provisioned drive has not been tested.

@@ -1,0 +1,6 @@
+[Unit]
+Description=Warn when less than 20%% of the root filesystem is free
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/dotcheck --notify

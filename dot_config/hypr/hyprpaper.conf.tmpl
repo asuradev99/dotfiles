@@ -1,0 +1,10 @@
+{{- $wall := joinPath .chezmoi.homeDir "Pictures/wallpapers/swirls.jpg" -}}
+{{ if stat $wall -}}
+wallpaper {
+    monitor =
+    path = {{ $wall }}
+    fit_mode = cover
+}
+{{ else -}}
+# Add ~/Pictures/wallpapers/swirls.jpg and apply again to enable wallpaper.
+{{ end -}}

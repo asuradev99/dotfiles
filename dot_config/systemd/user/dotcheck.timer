@@ -1,0 +1,9 @@
+[Unit]
+Description=Check disk space after login and daily
+
+[Timer]
+OnActiveSec=5min
+OnUnitActiveSec=1d
+
+[Install]
+WantedBy=default.target
