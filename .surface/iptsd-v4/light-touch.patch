@@ -1,0 +1,85 @@
+diff --git a/src/core/generic/dft.hpp b/src/core/generic/dft.hpp
+index e0f87ec..1f8003e 100644
+--- a/src/core/generic/dft.hpp
++++ b/src/core/generic/dft.hpp
+@@ -14,6 +14,8 @@
+ 
+ #include <algorithm>
+ #include <cmath>
++#include <cstdlib>
++#include <string_view>
+ #include <optional>
+ #include <utility>
+ 
+@@ -27,6 +29,9 @@ private:
+ 	// The current state of the DFT stylus.
+ 	ipts::samples::Stylus m_stylus;
+ 
++	u32 m_light_start = 0;
++	bool m_light_contact = false;
++
+ 	i32 m_real = 0;
+ 	i32 m_imag = 0;
+ 	std::optional<u32> m_group = std::nullopt;
+@@ -48,7 +53,20 @@ private:
+ public:
+ 	DftStylus(Config config, const DeviceInfo &info)
+ 		: m_config {std::move(config)},
+-		  m_info {info} {};
++		  m_info {info}
++	{
++		const auto *trial = std::getenv("IPTSD_SP8_LIGHT_TOUCH");
++		if (info.vendor != 0x045E || info.product != 0x0C37 || !trial)
++			return;
++
++		const std::string_view profile {trial};
++		if (profile == "v3" || profile == "1")
++			m_light_start = 435000;
++		else if (profile == "v4")
++			m_light_start = 475000;
++		else if (profile == "firm")
++			m_light_start = 505000;
++	}
+ 
+ 	/*!
+ 	 * Loads a DFT window and calculates stylus properties from it.
+@@ -94,9 +112,16 @@ public:
+ 	 *
+ 	 * @return An object describing the current position and state of the DFT based stylus.
+ 	 */
+-	[[nodiscard]] const ipts::samples::Stylus &get_stylus() const
++	[[nodiscard]] ipts::samples::Stylus get_stylus() const
+ 	{
+-		return m_stylus;
++		// Keep estimated contact separate from the hardware state.
++		auto output = m_stylus;
++		if (m_light_contact && output.proximity && !output.button && !output.rubber &&
++		    output.pressure == 0) {
++			output.contact = true;
++			output.pressure = 0.01;
++		}
++		return output;
+ 	}
+ 
+ private:
+@@ -143,6 +168,12 @@ private:
+ 
+ 		m_stylus.proximity = true;
+ 
++		if (m_light_start != 0) {
++			// Require a stronger signal for estimated contact, with a small release margin.
++			const u64 signal = static_cast<u64>(dft.x[0].magnitude) + dft.y[0].magnitude;
++			m_light_contact = signal >= (m_light_contact ? m_light_start - 25000U : m_light_start);
++		}
++
+ 		x /= width - 1;
+ 		y /= height - 1;
+ 
+@@ -429,6 +460,7 @@ private:
+ 	 */
+ 	void lift()
+ 	{
++		m_light_contact = false;
+ 		m_stylus.proximity = false;
+ 		m_stylus.contact = false;
+ 		m_stylus.button = false;

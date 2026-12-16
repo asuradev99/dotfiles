@@ -1,0 +1,57 @@
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/bin:/bin
+base=$(dirname "$(realpath "$0")")
+dir=/usr/local/libexec/sp8-pen-v4
+drop=/etc/systemd/system/iptsd@.service.d/90-sp8-pen-v4.conf
+hash=67c1b33ec7771aa708fd58412e992a49668c63a03c85907e6fbc6d52d9199078
+units=()
+for dev in /sys/class/hidraw/hidraw*; do
+    if grep -qx 'HID_ID=0001:0000045E:00000C37' "$dev/device/uevent"; then
+        units+=("iptsd@dev-${dev##*/}.service")
+    fi
+done
+restore() {
+    rm -f "$drop"
+    systemctl daemon-reload
+    for unit in "${units[@]}"; do systemctl restart "$unit"; done
+    rm -f "$dir"/{iptsd,launch,uninstall}
+    rmdir "$dir"
+    echo "Stock iptsd restored. Existing libinput settings unchanged."
+}
+if [[ ${0##*/} == uninstall ]]; then restore; exit; fi
+[[ ${#units[@]} == 1 ]]
+unit=${units[0]}
+systemctl is-active --quiet "$unit"
+echo "$hash  $base/iptsd" | sha256sum -c -
+if [[ ${1:-} == check ]]; then exit; fi
+(( EUID == 0 ))
+[[ ! -e $dir && ! -e $drop ]] || { echo "Existing V4 installation found. Uninstall before replacing it."; exit 1; }
+[[ $(systemctl show -p ExecStart --value "$unit") == *'path=/usr/bin/iptsd '* ]]
+install -d -m755 "$dir"
+trap 'restore' EXIT
+install -m755 "$base/iptsd" "$dir/iptsd"
+echo "$hash  $dir/iptsd" | sha256sum -c -
+install -m755 "$base/install-v4" "$dir/uninstall"
+cat > "$dir/launch" <<'LAUNCH'
+#!/bin/bash
+driver=/usr/local/libexec/sp8-pen-v4/iptsd
+if /usr/bin/grep -qx 'HID_ID=0001:0000045E:00000C37' "/sys/class/hidraw/${1##*/}/device/uevent" && "$driver" --help >/dev/null; then
+    export IPTSD_SP8_LIGHT_TOUCH=v4
+    exec "$driver" "$1"
+fi
+exec /usr/bin/iptsd "$1"
+LAUNCH
+chmod 755 "$dir/launch"
+bash -n "$dir/launch"
+mkdir -p "$(dirname "$drop")"
+printf '%s\n' '[Service]' 'ExecStart=' "ExecStart=$dir/launch /%I" > "$drop"
+systemctl daemon-reload
+systemctl restart "$unit"
+sleep 2
+pid=$(systemctl show -p MainPID --value "$unit")
+[[ $(readlink "/proc/$pid/exe") == "$dir/iptsd" ]]
+grep -zqx 'IPTSD_SP8_LIGHT_TOUCH=v4' "/proc/$pid/environ"
+systemctl is-active --quiet "$unit"
+trap - EXIT
+echo "Verified V4 on $unit, PID $pid"

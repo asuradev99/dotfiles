@@ -1,0 +1,4 @@
+[Surface Pro 8 IPTSD stylus light contact]
+MatchName=IPTSD Virtual Stylus 045E:0C37
+MatchUdevType=tablet
+AttrPressureRange=12:4

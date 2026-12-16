@@ -199,6 +199,8 @@ sudo pacman -Syu
 sudo pacman -S linux-surface linux-surface-headers iptsd
 ```
 
+For the Surface Pro 8, see the [optional V4 stylus driver and restore instructions](.surface/iptsd-v4/README.md) after setting up chezmoi.
+
 Now continue with the general instructions. 
 
 #### Grub and BTRFS snapshots with Timeshift
