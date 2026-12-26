@@ -1,0 +1,109 @@
+#!/usr/bin/bash
+# Narrow repair for this Arch @ layout. Run as the login user.
+set -euo pipefail
+export PATH=/usr/bin:/usr/sbin
+export LC_ALL=C
+check="$(dirname -- "$0")/bootcheck"
+defaults=/etc/default/grub
+menu=/boot/grub/grub-btrfs.cfg
+generator=/etc/grub.d/41_snapshots-btrfs
+stop() { echo "STOP  $*" >&2; exit 2; }
+
+case "$*" in
+    ""|--preview) apply=no ;;
+    --apply) apply=yes ;;
+    --future-only) apply=future ;;
+    *) stop "Usage: bootrepair [--preview | --future-only | --apply]" ;;
+esac
+(( EUID != 0 )) || stop "Run as your regular user, without sudo."
+[[ -x $check && -x $generator ]] || stop "Need bootcheck and grub-btrfs."
+[[ $(findmnt -nr -o FSTYPE,FSROOT -M /) == 'btrfs /@' ]] || stop "Boot the normal @ first."
+[[ $(findmnt -nr -o TARGET -T /boot/grub) == / ]] || stop "Unexpected boot mount."
+[[ ! -e /var/lib/pacman/db.lck ]] || stop "Package transaction in progress."
+for file in "$defaults" "$menu"; do
+    [[ -f $file && ! -L $file && -r $file ]] || stop "Unexpected file $file"
+done
+grep -Fxq 'GRUB_CMDLINE_LINUX="rootflags=subvol=/@"' "$defaults" ||
+    stop "Manual root flag differs or was already removed. Run bootcheck --full."
+[[ $(grep -c '^GRUB_CMDLINE_LINUX=' "$defaults") == 1 ]] || stop "Duplicate GRUB settings."
+grep -Fq 'rootflags=subvol=${rootsubvol}' /etc/grub.d/10_linux ||
+    stop "Cannot verify automatic subvolume selection."
+awk '$3=="btrfs" && $1 !~ /^#/ && $4 !~ /(^|,)subvol=/{exit 1}' /etc/fstab ||
+    stop "A Btrfs mount may depend on the implicit default."
+
+# Compare kernel paths as well as the resulting selectors. Keep both kernel choices.
+kernels() {
+    awk '$1=="linux" && $2 ~ /timeshift-btrfs\/snapshots\// {print $2}' "$menu" | sort
+}
+before=$(kernels)
+[[ -n $before ]] || stop "No snapshot kernels in the menu."
+if [[ $apply == future ]]; then
+    echo "Plan: back up $defaults and remove only the manual root flag."
+    echo "No menu refresh, snapshot changes or filesystem default changes."
+else
+    echo "Plan: back up $defaults and $menu, remove the manual @ flag,"
+    echo "refresh only the snapshot menu, and set the Btrfs default to ID 5 if needed."
+    echo "The main grub.cfg, EFI partition and snapshots stay in place."
+fi
+if [[ $apply == no ]]; then
+    echo "Preview only. Use --future-only to update just the generator settings, or --apply for the full repair."
+    exit 0
+fi
+
+# Status 1 is expected for the two issues repaired below. A failed check is fatal.
+"$check" --full || [[ $? == 1 ]] || stop "Boot checks failed."
+sudo grep -Fq 'grub-btrfs.cfg' /boot/grub/grub.cfg || stop "Missing snapshot menu reference."
+old=$(sudo btrfs subvolume get-default / | awk '/^ID / {print $2}')
+current=$(btrfs inspect-internal rootid /)
+[[ $old == 5 || ( $old =~ ^[0-9]+$ && $old == "$current" ) ]] ||
+    stop "Default is neither @ nor ID 5."
+echo "Current default ID $old. Confirm you have recovery media and a backup."
+if [[ $apply == future ]]; then
+    echo "Only the GRUB defaults will change. The Btrfs default warning is separate."
+fi
+read -r -p 'Type REPAIR to proceed: ' answer
+[[ $answer == REPAIR ]] || stop "Cancelled."
+
+if [[ $apply == future ]]; then
+    backup=$(sudo mktemp -d /etc/default/before-bootrepair.XXXXXXXX)
+    sudo cp -a -- "$defaults" "$backup/"
+else
+    backup=$(sudo mktemp -d /boot/grub/before-bootrepair.XXXXXXXX)
+    sudo cp -a -- "$defaults" "$menu" "$backup/"
+    echo "$old" | sudo tee "$backup/default-id" >/dev/null
+fi
+echo "Backups in $backup"
+changed=no
+rollback() {
+    trap - EXIT
+    echo "Repair interrupted. Attempting rollback from $backup." >&2
+    if [[ $changed == yes ]]; then
+        sudo btrfs subvolume set-default "$old" / || echo "Check Btrfs default manually." >&2
+    fi
+    sudo cp -aT -- "$backup/grub" "$defaults" || echo "Restore $defaults manually." >&2
+    if [[ $apply != future ]]; then
+        sudo cp -aT -- "$backup/grub-btrfs.cfg" "$menu" || echo "Restore $menu manually." >&2
+    fi
+    echo "Run bootcheck --full before rebooting." >&2
+    exit 2
+}
+trap rollback EXIT
+trap 'exit 2' HUP INT TERM
+sudo sed -i 's|^GRUB_CMDLINE_LINUX="rootflags=subvol=/@"$|GRUB_CMDLINE_LINUX=""|' "$defaults"
+grep -Fxq 'GRUB_CMDLINE_LINUX=""' "$defaults"
+if [[ $apply == future ]]; then
+    trap - EXIT HUP INT TERM
+    echo "Updated GRUB defaults only. Run bootcheck --full after the next automatic menu refresh."
+    exit 0
+fi
+sudo "$generator" >/dev/null
+grub-script-check "$menu"
+[[ $(kernels) == "$before" ]] || stop "Snapshot kernel list changed."
+"$check"
+if [[ $old != 5 ]]; then
+    changed=yes
+    sudo btrfs subvolume set-default 5 /
+fi
+"$check" --full
+trap - EXIT HUP INT TERM
+echo "Checks passed. Verify the normal entry on your next reboot."

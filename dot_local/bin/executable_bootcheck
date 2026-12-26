@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""Read-only checks for the Arch @ / @home layout used by these dotfiles."""
+import argparse
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+
+GRUB = Path("/boot/grub")
+SNAP = re.compile(r"/timeshift-btrfs/snapshots/(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d)/@")
+
+
+def run(*args):
+    return subprocess.check_output(args, text=True).strip()
+
+
+def selectors(options):
+    """Keep duplicates and numeric pins so that competing selectors are visible."""
+    return ["/" + opt[7:].lstrip("/") if opt.startswith("subvol=") else opt
+            for group in options for opt in group.split(",")
+            if opt.startswith(("subvol=", "subvolid="))]
+
+
+def rootflags(args):
+    return selectors(a.removeprefix("rootflags=") for a in args if a.startswith("rootflags="))
+
+
+def check_fstab(data, uuid):
+    rows = [line.split() for line in data.splitlines() if not line.lstrip().startswith("#")]
+    for target, subvol in (("/", "/@"), ("/home", "/@home")):
+        matches = [r for r in rows if len(r) >= 4 and r[1] == target]
+        if (len(matches) != 1 or matches[0][0] != "UUID=" + uuid
+                or matches[0][2] != "btrfs" or selectors([matches[0][3]]) != [subvol]):
+            raise ValueError(f"Check fstab for {target}. Expected the root UUID and subvol={subvol} only.")
+    if any(len(r) >= 2 and r[1] == "/boot" for r in rows):
+        raise ValueError("Separate /boot needs a different recovery plan.")
+
+
+def check_normal(data, uuid):
+    # Inspect the first Linux stanza, without executing or sourcing GRUB code.
+    kernel = None
+    for line in data.splitlines():
+        line = line.strip()
+        if line.startswith(("menuentry ", "}")) and kernel:
+            break
+        if re.match(r"linux(efi)?\s", line):
+            if kernel:
+                break
+            args = shlex.split(line)
+            if (len(args) < 3 or not args[1].startswith("/@/boot/vmlinuz-")
+                    or [a for a in args if a.startswith("root=")] != ["root=UUID=" + uuid]
+                    or set(rootflags(args)) != {"/@"}):
+                raise ValueError("First GRUB Linux entry must load /@/boot and explicitly select @ on this UUID.")
+            kernel = args[1]
+        if kernel and re.match(r"initrd(efi)?\s", line):
+            paths = shlex.split(line)[1:]
+            expected = kernel.replace("/vmlinuz-", "/initramfs-") + ".img"
+            if expected in paths and all(p.startswith("/@/boot/") for p in paths):
+                return kernel, paths
+            break
+    raise ValueError("Missing normal Linux entry or mismatched initramfs.")
+
+
+def check_menu(data, uuid):
+    ids, conflicts = set(), 0
+    for line in data.splitlines():
+        if not re.match(r"\s*linux(efi)?\s", line) or "/timeshift-btrfs/" not in line:
+            continue
+        args = shlex.split(line)
+        match = SNAP.match(args[1])
+        if not match:
+            raise ValueError("Unexpected Timeshift kernel path in GRUB.")
+        ids.add(match[1])
+        if (rootflags(args) != [match[0]]
+                or [a for a in args if a.startswith("root=")] != ["root=UUID=" + uuid]):
+            conflicts += 1
+    return sorted(ids, reverse=True), conflicts
+
+
+def audit(full, candidate):
+    fs, root, uuid = run("findmnt", "-nr", "-o", "FSTYPE,FSROOT,UUID", "-M", "/").split()
+    print(f"Mounted root   {fs} {root}   UUID={uuid}")
+    if fs != "btrfs" or root != "/@":
+        raise ValueError("Outside the regular @ root. Avoid updates, restore and grub-mkconfig here. See bootcheck --guide.")
+    if run("findmnt", "-nr", "-o", "TARGET", "-T", "/boot") != "/":
+        raise ValueError("/boot is outside the root mount.")
+    check_fstab(Path("/etc/fstab").read_text(), uuid)
+    flags = rootflags(shlex.split(Path("/proc/cmdline").read_text()))
+    if set(flags) != {"/@"}:
+        raise ValueError(f"Current kernel does not explicitly select only @ ({flags}).")
+    print(f"Active boot    @ selected {len(flags)} time(s). fstab uses @ and @home.")
+    issues = []
+    if full:
+        if not re.search(r'(?m)^GRUB_DEFAULT=["\']?0["\']?\s*$', Path("/etc/default/grub").read_text()):
+            raise ValueError("Check GRUB_DEFAULT manually. This check assumes entry 0.")
+        cfg = GRUB / ("grub.test.cfg" if candidate else "grub.cfg")
+        data = run("/usr/bin/sudo", "/usr/bin/cat", str(cfg))
+        subprocess.run(["grub-script-check"], input=data + "\n", text=True, check=True)
+        kernel, images = check_normal(data, uuid)
+        for path in [kernel, *images]:
+            if Path(path[2:]).stat().st_size == 0:
+                raise ValueError(f"Empty boot file {path}")
+        if "grub-btrfs.cfg" not in data:
+            issues.append("Main menu has no reference to grub-btrfs.cfg.")
+        print(f"{cfg.name}   First Linux entry selects @ with {kernel} and matching initramfs.")
+        default = run("/usr/bin/sudo", "/usr/bin/btrfs", "subvolume", "get-default", "/")
+        print("Btrfs default ", default)
+        if not re.match(r"^ID 5(?:\s|$)", default):
+            issues.append("Timeshift expects default ID 5. Verify normal GRUB boot before changing it.")
+    else:
+        print("Skipped the saved normal entry and Btrfs default. Run bootcheck --full to check both.")
+    menu = GRUB / "grub-btrfs.cfg"
+    try:
+        entries = menu.read_text()
+    except PermissionError:
+        if not full:
+            raise ValueError("Snapshot menu requires bootcheck --full.") from None
+        entries = run("/usr/bin/sudo", "/usr/bin/cat", str(menu))
+    ids, conflicts = check_menu(entries, uuid)
+    print("GRUB snapshots (menu only)  ", ", ".join(ids) or "none")
+    if not ids:
+        issues.append("No Timeshift boot entries found.")
+    if conflicts:
+        issues.append(f"{conflicts} snapshot kernel entries have conflicting or unexpected root selectors.")
+    for issue in issues:
+        print("WARN ", issue)
+    if issues:
+        print("See bootcheck --guide for the recovery steps.")
+    else:
+        print("No issues found in the checks performed.")
+    return int(bool(issues))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--full", action="store_true", help="use sudo to read grub.cfg and the Btrfs default")
+    group.add_argument("--candidate", action="store_true", help="like --full for /boot/grub/grub.test.cfg")
+    group.add_argument("--guide", action="store_true", help="show the offline recovery guide")
+    args = parser.parse_args()
+    try:
+        if args.guide:
+            guide = Path(run("chezmoi", "source-path")) / "Troubleshooting.md"
+            print(guide.read_text().split("## Working Fstab")[0].strip())
+            return 0
+        return audit(args.full or args.candidate, args.candidate)
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"STOP  {exc}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -6,6 +6,7 @@ Where are you starting?
 ├── Already using these dotfiles
 │   ├── Check this machine      → dotcheck
 │   ├── Compare packages        → dotsetup
+│   ├── Plan 8 GiB recovery     → dotsetup recovery
 │   └── Find disposable caches  → dotsetup clean
 │
 ├── Arch is installed
@@ -13,10 +14,10 @@ Where are you starting?
 │
 └── Booting from USB
     ├── Blank disk             → create a new GPT
-    └── Keeping Windows        → reuse EFI and prepare a Linux partition
+    └── Keeping Windows        → reuse EFI and prepare Linux plus recovery
 ```
 
-[Commands](#commands) · [Existing Arch](#set-up-an-existing-arch-system) · [Packages](#packages-and-profiles) · [GNOME](#gnome-preferences) · [Hyprland](#hyprland) · [Pen](#surface-pro-8-pen) · [Storage](#storage-and-maintenance) · [USB install](#installing-arch-from-usb)
+[Commands](#commands) · [Existing Arch](#set-up-an-existing-arch-system) · [Packages](#packages-and-profiles) · [GNOME](#gnome-preferences) · [Hyprland](#hyprland) · [Pen](#surface-pro-8-pen) · [Storage](#storage-and-maintenance) · [Recovery](#recovery) · [USB install](#installing-arch-from-usb)
 
 ## Commands
 
@@ -25,6 +26,7 @@ The middle column is read-only. Run a command in the last column only after revi
 | Task | Check or preview | Make changes |
 | --- | --- | --- |
 | Disk, packages and touch | `dotcheck` | [Enable disk alerts](#disk-alerts) |
+| 8 GiB ArchRecovery | `dotsetup recovery` | [Live USB only](#installing-arch-from-usb) |
 | Base packages | `dotsetup` | `dotsetup --install` |
 | Add drawing apps | `dotsetup --with drawing` | Repeat with `--install` |
 | Add presentation tools | `dotsetup --with presentations` | Repeat with `--install` |
@@ -76,6 +78,7 @@ chezmoi source
 ```bash
 mkdir -p ~/.local/bin ~/.config/systemd/user
 chezmoi apply ~/.local/bin/dotsetup ~/.local/bin/dotcheck \
+  ~/.local/bin/bootcheck ~/.local/bin/bootrepair \
   ~/.config/systemd/user/dotcheck.service ~/.config/systemd/user/dotcheck.timer
 dotsetup
 dotcheck
@@ -338,11 +341,63 @@ diff -u dot_packages "$candidate"
 
 Only when ready to rewrite the tracked list, run `python3 package_list.py` without arguments. Review `git diff -- dot_packages` before committing.
 
+## Recovery
+
+If a package upgrade breaks Arch, try the alternate kernel first. If both
+kernels fail, boot **ArchRecovery** to inspect or restore the installed system.
+A Timeshift snapshot in GRUB is useful for diagnosis. Avoid running updates,
+restoring a snapshot or rebuilding GRUB while that snapshot is mounted as `/`.
+
+### Prepare while Arch works
+
+| Task | Command or guide |
+| --- | --- |
+| Estimate space on this machine | `dotsetup recovery` (read-only) |
+| Install the 8 GiB recovery system | [Live USB installer](#installing-arch-from-usb), option C for an existing system |
+| Check the current boot and snapshot menu | `bootcheck` |
+| Include the saved GRUB entry and Btrfs default | `bootcheck --full` |
+| Read the offline instructions | `bootcheck --guide` or [Troubleshooting.md](Troubleshooting.md) |
+
+Test the recovery login and verify you can see a recent pre-upgrade snapshot
+before you need it. Configure [Timeshift snapshots](#optional-timeshift-snapshots)
+on the main system separately. Keep a tested live USB and an external backup.
+A failed SSD or damaged EFI partition can make both installations unreachable.
+
+### Recover after an upgrade
+
+1. Choose **ArchRecovery** in the UEFI boot menu. New installs also have a
+   GRUB shortcut. If neither is available, start a UEFI live USB with
+   Timeshift and Btrfs support.
+2. In ArchRecovery, log in as `root` with the separate recovery password.
+   Run `findmnt /` and `lsblk -f`. Verify that the running root is the
+   ext4 recovery partition and identify the installed Btrfs volume.
+3. Read `/root/Recovery.md` ([copy here](.automation/Recovery.md)). For
+   a rollback, choose a known-good snapshot from before the upgrade and
+   verify the installed `@` target. Keep `@home` excluded on this layout.
+   Stop if the restore would format anything or target Windows or recovery.
+4. Reboot into the normal Arch entry. Verify `findmnt -no FSROOT /` prints
+   `/@`, run `bootcheck --full` and review `/var/log/pacman.log` before
+   retrying the update.
+
+For competing root flags or a boot loop, see the
+[GRUB and Btrfs repair guide](Troubleshooting.md#one-time-checks-while-healthy).
+Running `bootrepair` without options only previews the repair.
+
 ## Installing Arch from USB
 
 > **New installations only. Formatting destroys data on the selected target.**
 > Disk writes have no automatic rollback. Provisioning has been simulated.
 > A full boot from a newly provisioned drive remains untested.
+
+All new installs include an **8 GiB ArchRecovery console** on ext4 with its own
+stock kernel, initramfs, GRUB files, root password, Timeshift CLI, Btrfs tools,
+arch-chroot, NetworkManager and [offline guide](.automation/Recovery.md).
+It can start without the main Btrfs installation. Both systems share the EFI
+partition and drive. Keep a backup and a tested external USB for failures of either.
+The console has no desktop environment and does not restore anything automatically.
+
+On an existing installation, `dotsetup recovery` only estimates space.
+It cannot shrink, partition or install. For a prepared disk see option C.
 
 ### 1. Prepare the live environment
 
@@ -352,7 +407,8 @@ Only when ready to rewrite the tracked list, run `python3 package_list.py` witho
 - [ ] Connect to the network and check the clock.
 - [ ] Confirm the system can boot unsigned GRUB. This installer uses unencrypted Btrfs and does not set up Secure Boot signing or hibernation.
 - [ ] Copy the checkout from USB or clone a revision containing [the installer](.automation/arch.py).
-- [ ] Enter the checkout and verify Python, arch-install-scripts, btrfs-progs and dosfstools are available.
+- [ ] Enter the checkout and verify Python, arch-install-scripts, btrfs-progs, e2fsprogs, dosfstools and efibootmgr with `--index` are available.
+- [ ] Keep the entire .automation directory together, including recovery.py and Recovery.md. Use a local copy if your installer changes have not been pushed.
 
 Identify the target by **model and capacity**. Replace all example paths below.
 
@@ -364,11 +420,12 @@ lsblk -o NAME,SIZE,TYPE,FSTYPE,MODEL,MOUNTPOINTS
 
 ```text
 A. Linux only                          B. Keep Windows
-Blank disk ≥ 52 GiB                    Existing GPT disk
+Blank disk ≥ 61 GiB                    Existing GPT disk
 │                                      │
-├── New EFI       2 GiB, FAT32         ├── Existing FAT EFI    Reuse
-└── New Btrfs     Remaining space      ├── Windows partitions  Keep
-                                       └── New Linux ≥ 50 GiB  Format as Btrfs
+├── EFI           2 GiB, FAT32         ├── Existing FAT EFI      Reuse
+├── ArchRecovery  8 GiB, ext4          ├── Windows partitions    Keep
+└── Btrfs         Remaining space      ├── Empty Linux ≥ 50 GiB  Format as Btrfs
+                                       └── Empty Linux 8 GiB     Format as ext4
 ```
 
 **A · Linux only** — the disk must have no partitions or filesystem signatures.
@@ -377,18 +434,33 @@ Blank disk ≥ 52 GiB                    Existing GPT disk
 python3 .automation/arch.py --disk /dev/nvme0n1 --hostname arch-desktop
 ```
 
-**B · Keep Windows** — create an unformatted Linux filesystem partition in the unallocated space first. Select the existing EFI partition on the same disk. Both must be unmounted.
+**B · Keep Windows** — prepare two unformatted Linux filesystem partitions
+in unallocated space. Use exactly 8192 MiB for recovery. Select the existing
+FAT EFI partition on the same disk. All three must be unmounted.
 
 ```bash
 python3 .automation/arch.py --root /dev/nvme0n1p6 --efi /dev/nvme0n1p1 \
-  --hostname arch-surface
+  --recovery /dev/nvme0n1p7 --hostname arch-surface
 ```
 
-The installer formats only the new Linux partition in layout B. It writes GRUB files to the existing EFI partition and can change firmware boot order. It never shrinks Windows.
+**C · Add recovery to an existing system** — first make a backup and test
+the live USB. Prepare a separate empty 8192 MiB Linux filesystem partition.
+Never use the installed root or swap as the recovery target. The example
+partition numbers are placeholders. This mode leaves the main GRUB
+configuration alone, so select ArchRecovery in firmware.
+
+```bash
+python3 .automation/arch.py --recovery-only --efi /dev/nvme0n1p1 \
+  --recovery /dev/nvme0n1p6
+```
+
+B and C write a separate loader into the existing EFI partition and register
+a firmware entry. Neither mode resizes anything. Boot order can change when
+installing the main OS.
 
 ### 3. Review and confirm
 
-Both examples **preview only**.
+All three examples **preview only**.
 
 | Setting | Default | Change with |
 | --- | --- | --- |
@@ -399,12 +471,22 @@ Both examples **preview only**.
 1. Check the preview against `lsblk`.
 2. As root on the live ISO, repeat your chosen command with `--install`.
 3. Verify the displayed devices again before typing the exact `FORMAT` confirmation.
-4. Enter a password for the new wheel user when prompted.
+4. Set and record the separate recovery root password. For A and B the
+   main installer then asks for the wheel user password.
+5. If recovery succeeds but a later step fails, inspect the disk from
+   the live USB. Do not repeat formatting or delete the recovery partition.
 
 ### 4. Inspect the installed system
 
+Check `efibootmgr -v` for ArchRecovery. On the next reboot test its firmware
+entry, sign in as root, check `findmnt /` for ext4 and read
+`/root/Recovery.md`. Run `timeshift --help` before attempting recovery.
+Then verify the normal boot. For C, the installer unmounts recovery before
+exiting. The remaining instructions apply to A and B.
+
 ```text
-EFI partition → /boot/efi → GRUB entry: ArchLinux
+EFI partition → /boot/efi → ArchLinux and ArchRecovery loaders
+8 GiB ext4    → Separate recovery console, mounted only when needed
 
 Btrfs pool    → shared free space, zstd compression
 ├── @         → /
@@ -423,7 +505,7 @@ Base system
 └── Surface kernel added after first boot
 ```
 
-Check both files before unmounting.
+For A and B check both files before unmounting. The main GRUB menu also includes ArchRecovery.
 
 ```bash
 cat /mnt/etc/fstab
@@ -447,13 +529,19 @@ Continue with [existing Arch setup](#set-up-an-existing-arch-system). If GRUB om
 3. Create a test snapshot and regenerate GRUB.
 4. Verify a normal boot entry before relying on snapshot recovery.
 
-[Troubleshooting and boot recovery](Troubleshooting.md)
+Use `bootcheck` for a read-only check of the running root and snapshot menu.
+Run `bootcheck --full` to include the saved normal GRUB entry and Btrfs default.
+Use `bootrepair --future-only` to prevent duplicate root flags at the next menu refresh.
+Run `bootrepair` without options to preview the full repair.
+Keep a copy of the [recovery guide](Troubleshooting.md) on your live USB.
+You can also read it with `bootcheck --guide` from a working session.
 
 ## Checks for contributors
 
 ```bash
 python3 -B .test_setup.py
 python3 -B .automation/test_arch.py
+python3 -B .test_bootcheck.py
 python3 -B .automation/test_clean.py
 ```
 

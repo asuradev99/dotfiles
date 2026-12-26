@@ -2,6 +2,7 @@
 set -eu
 source_dir=$(chezmoi source-path)
 case ${1:-} in
+    recovery) shift; exec python3 -B "$source_dir/.automation/recovery.py" "$@" ;;
     clean) shift; exec python3 -B "$source_dir/.automation/clean.py" "$@" ;;
     gnome) shift; exec python3 -B "$source_dir/.automation/gnome.py" "$@" ;;
     stylus) shift; exec bash "$source_dir/.automation/stylus" "$@" ;;
